@@ -52,7 +52,7 @@
                    (lambda _
                      (wrap-program (string-append #$output "/bin/claude")
                                    '("DISABLE_UPDATES" = ("1"))
-                                   '("DISABLE_AUTOUPDATEER" = ("1"))))))))
+                                   '("DISABLE_AUTOUPDATER" = ("1"))))))))
    (native-inputs (list patchelf))
    (inputs (list bash-minimal glibc))
    (supported-systems '("x86_64-linux"))
