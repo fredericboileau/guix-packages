@@ -5,6 +5,8 @@
   #:use-module (guix gexp)
   #:use-module (guix packages)
   #:use-module (gnu packages base)
+  #:use-module (gnu packages bash)
+  #:use-module (gnu packages ncurses)
   #:use-module (gnu packages gcc)
   #:use-module (gnu packages tls)
   #:use-module (gnu packages icu4c)
@@ -30,7 +32,7 @@
      (sha256 (base32 %powershell-bin-hash))))
    (build-system copy-build-system)
    (native-inputs (list patchelf))
-   (inputs (list glibc (list gcc "lib") openssl icu4c mit-krb5))
+   (inputs (list glibc (list gcc "lib") openssl icu4c mit-krb5 ncurses bash-minimal))
    (arguments
     (list
      #:strip-binaries? #f
@@ -63,12 +65,21 @@
                          (cons (string-append dir "/pwsh")
                                (find-files dir "\\.so$"))))))
          (add-after 'patch-elf 'install-launcher
-           (lambda _
-             (let ((pwsh (string-append #$output "/lib/powershell/pwsh"))
-                   (bin (string-append #$output "/bin")))
+           (lambda* (#:key inputs #:allow-other-keys)
+             (let* ((pwsh (string-append #$output "/lib/powershell/pwsh"))
+                    (bin (string-append #$output "/bin"))
+                    (launcher (string-append bin "/pwsh")))
                (chmod pwsh #o755)
                (mkdir-p bin)
-               (symlink pwsh (string-append bin "/pwsh"))))))))
+               (call-with-output-file launcher
+                 (lambda (port)
+                   (format port "#!~a
+export TERMINFO=\"${TERMINFO:-~a}\"
+exec ~a \"$@\"~%"
+                           (search-input-file inputs "/bin/sh")
+                           (search-input-directory inputs "/share/terminfo")
+                           pwsh)))
+               (chmod launcher #o755)))))))
    (supported-systems '("x86_64-linux"))
    (properties '((substitutable? . #f)))
    (home-page "https://microsoft.com/Powershell")
