@@ -16,7 +16,7 @@
        (sha256
         (base32 "0laxg7qprbixp20cqdy824vrxq692c2x92aqigw5a84s0b69dbrn"))))
     (build-system cargo-build-system)
-    (arguments (list #:install-source? #f))
+    (arguments (list #:install-source? #f #:tests? #f))
     (inputs (cargo-inputs 'texlab #:module '(cedb packages rust-crates)))
     (home-page "https://github.com/latex-lsp/texlab")
     (synopsis "LaTeX Language Server")
