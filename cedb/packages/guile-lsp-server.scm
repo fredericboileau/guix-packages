@@ -18,6 +18,7 @@
 
 (define-public guile-lsp-server-cedb-fix
   (package
+    (name "guile-lsp-server-cedb")
     (inherit guile-lsp-server)
     (propagated-inputs
      (modify-inputs propagated-inputs
