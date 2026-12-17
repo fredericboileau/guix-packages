@@ -18,8 +18,8 @@
 
 (define-public guile-lsp-server-cedb-fix
   (package
-    (name "guile-lsp-server-cedb")
     (inherit guile-lsp-server)
+    (name "guile-lsp-server-cedb")
     (propagated-inputs
      (modify-inputs propagated-inputs
        (replace "guile-irregex" guile-irregex-skipcheck)))))
