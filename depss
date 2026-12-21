@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+GUIX_PACKAGE_PATH="./" \
+    exec guile -L . \
+    -e '(@ (cedb scripts scandeps) main)' -s "$0" "$@"
+!#
