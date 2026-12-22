@@ -1,0 +1,101 @@
+diff --git a/build.bash b/build.bash
+index 6e615d7..894200b 100755
+--- a/build.bash
++++ b/build.bash
+@@ -32,9 +32,8 @@ test -n "${1-}" || die "usage: $0 build-directory"
+ outd=$1
+ srcd=$(dirname $0)
+ mudir=$outd/mupdf
+-muinc="-I $mudir/include -I $mudir/thirdparty/freetype/include"
+-
+-test -d $mudir || die muPDF wasn\'t found in $outd/, consult $srcd/BUILDING
++# Guix: use the system's shared mupdf; link.c also includes freetype.
++muinc=$(pkg-config --cflags freetype2)
+ 
+ mkdir -p $outd/{$wsid,lablGL}
+ 
+@@ -45,8 +44,6 @@ mbt=${mbt:-release}
+ test -n "${gmk:-}" && gmk=false || gmk=true
+ 
+ mulibs="$mudir/build/$mbt/libmupdf.a $mudir/build/$mbt/libmupdf-third.a"
+-make="make -C "$mudir" build=$mbt -j $mjobs libs"
+-$make -q -s || $make
+ 
+ oincs() {
+     local b=$1 incs
+@@ -92,7 +89,7 @@ cflags() {
+         version.o) f=-DLLPP_VERSION=$ver;;
+         lablGL/*.o) f="-g -Wno-pointer-sign -Werror -O2";;
+         link.o)
+-            f="-g -std=c2x $muinc -Wall -Werror -Wextra -pedantic "
++            f="-g -std=c2x $muinc -Wall -Wextra -pedantic "
+             test "${mbt-}" = "debug" || f+="-O2 "
+             $darwin && f+="-DMACOS -D_GNU_SOURCE -DGL_H='<OpenGL/gl.h>'" \
+                     || f+="-D_POSIX_C_SOURCE -DGL_H='<GL/gl.h>'"
+@@ -115,33 +112,6 @@ absprefix=$(realpath $outd)
+ export PATH=$absprefix/bin:$PATH
+ overs=$(ocamlc -vnum 2>/dev/null) || overs=""
+ 
+-if test "$overs" != "5.5.1"; then
+-    url="https://caml.inria.fr/pub/distrib/ocaml-5.5/ocaml-5.5.1.tar.xz"
+-    txz=$outd/$(basename $url)
+-    keycmd="printf $url; digest $txz;"
+-    isfresh $txz "$(eval $keycmd)" || {
+-        if executable_p wget; then dl() { wget "$1" -O "$2"; }
+-        elif executable_p curl; then dl() { curl -L "$1" -o "$2"; }
+-        else die "no program to fetch remote resources found"
+-        fi
+-        dl $url $txz
+-        eval $keycmd >$txz.past
+-    } && vecho "fresh $txz"
+-    ocamlc=$absprefix/bin/ocamlc
+-    config="./configure --disable-ocamldoc --disable-ocamltest "
+-    config+="--enable-debugger=no --prefix=$absprefix --disable-native-compiler"
+-    keycmd="digest $ocamlc; digest $txz; echo '$config'"
+-    isfresh $ocamlc "$(eval $keycmd)" || (
+-        tar xf $txz -C $outd
+-        bn=$(basename $url)
+-        cd $outd/${bn%.tar.xz}
+-        eval "$config"
+-        make -j $mjobs world
+-        make install
+-        eval $keycmd >$absprefix/bin/ocamlc.past
+-    ) && vecho "fresh ocamlc"
+-    overs=$(ocamlc -vnum 2>/dev/null)
+-fi
+ 
+ while read k v; do
+     case "$k" in
+@@ -231,7 +201,7 @@ bobjc() {
+     baux $o "$mcomp $(mflags $o) -MD -MF $o.dep -MT_ -c -o $o $srcd/${1%.o}.m"
+ }
+ 
+-ver=$(cd $srcd && git describe --tags --dirty) || ver="'built on $(date)'"
++ver=${LLPP_VERSION:-unknown}
+ 
+ gen=$srcd/genconfstruct.sh
+ out=$outd/confstruct.ml
+@@ -313,7 +283,7 @@ for m in ml_gl ml_glarray ml_raw; do
+ done
+ 
+ libs="str.cma unix.cma"
+-clibs="-L$mudir/build/$mbt -lmupdf -lmupdf-third -lpthread"
++clibs="-lmupdf $(pkg-config --libs freetype2) -lpthread"
+ if $darwin; then
+     mcomp=$ccomp
+     clibs+=" -framework Cocoa -framework OpenGL"
+diff --git a/link.c b/link.c
+index bd443eb..44896ba 100644
+--- a/link.c
++++ b/link.c
+@@ -840,7 +840,9 @@ static void initpdims (void)
+         }
+     }
+     if (state.css) {
+-        fz_style_document (state.ctx, state.doc, state.usedoccss, state.css);
++        /* mupdf 1.27 has no fz_style_document yet.  */
++        fz_set_use_document_css (state.ctx, state.usedoccss);
++        fz_set_user_css (state.ctx, state.css);
+     }
+ }
+ 
