@@ -1,10 +1,12 @@
 (define-module (cedb packages variants)
   #:use-module (gnu packages base)
+  #:use-module (gnu packages curl)
   #:use-module (guix build-system gnu)
   #:use-module (guix download)
   #:use-module (guix utils)
   #:use-module (guix packages)
-  #:use-module (guix gexp)
+  #:use-module (guix gexp
+                     )
   #:use-module (guix build utils)
   #:use-module (srfi srfi-26)
   #:use-module (gnu packages librewolf)
@@ -44,10 +46,51 @@
             (add-after 'build 'get-headers
               (lambda _
                 (mkdir-p #$output:trace-headers)
-                (let* ((dep-dirs (find-files "." "\\.deps$" #:directories? #t)))
-                  (map (cut format #t "~a\n" <>) dep-dirs)
-                  (map (cut copy-recursively <> #$output:trace-headers) dep-dirs))))))))))
+                (let* ((dep-dirs
+                        ;; drop 2 because leading ./
+                        (map (cut string-drop <> 2)
+                             ;; regex needs ^ anchor in general, libcrypt has Makefile.deps for example
+                             (find-files "." "^\\.deps$" #:directories? #t))))
+                  (for-each (cut format #t "~a\n" <>) dep-dirs)
+                  (for-each
+                   (lambda (dep-dir)
+                     (copy-recursively dep-dir
+                                       (string-append #$output:trace-headers "/" dep-dir)))
+                   dep-dirs))))))))))
 
+(define (transform pkg)
+  (if (not (eq? gnu-build-system
+                (package-build-system pkg)))
+      pkg
+      (package/inherit pkg
+        (name (string-append (package-name pkg) "-trace-transform"))
+        (outputs (cons "trace-headers" (package-outputs pkg)))
+        (arguments
+         (substitute-keyword-arguments
+             arguments
+           ((#:modules modules %default-gnu-modules)
+            `((srfi srfi-26) . ,modules))
+           ((#:phases phases #~%standard-phases)
+            #~(modify-phases #$phases
+                (add-after 'build 'get-headers
+                  (lambda _
+                    (mkdir-p #$output:trace-headers)
+                    (let* ((dep-dirs
+                            ;; drop 2 because leading ./
+                            (map (cut string-drop <> 2)
+                                 ;; regex needs ^ anchor in general, libcrypt has Makefile.deps for example
+                                 (find-files "." "^\\.deps$" #:directories? #t))))
+                      ;; just nice logging
+                      (for-each (cut format #t "~a\n" <>) dep-dirs)
+                      ;; copy all those in trace-headers output with full dir structure
+                      (for-each
+                       (lambda (dep-dir)
+                         (copy-recursively dep-dir
+                                           (string-append #$output:trace-headers "/" dep-dir)))
+                       dep-dirs)))))))))))
+
+(define-public curl-trace-transform
+  ((package-mapping transform) curl))
 
 (define-public coreutils-trace
   (package

@@ -6,22 +6,21 @@
   #:use-module (guix gexp)
   #:use-module (guix build-system gnu)
   #:use-module (gnu packages)
-  #:use-module (gnu packages base)
-  #:use-module (gnu packages pkg-config)
-  #:use-module (gnu packages pdf)
+  #:use-module (gnu packages bash)
   #:use-module (gnu packages fontutils)
-  #:use-module (gnu packages gtk)
-  #:use-module (gnu packages web)
-  #:use-module (gnu packages image)
   #:use-module (gnu packages gl)
-  #:use-module (gnu packages ocaml))
+  #:use-module (gnu packages ocaml)
+  #:use-module (gnu packages pdf)
+  #:use-module (gnu packages pkg-config)
+  #:use-module (gnu packages xdisorg)
+  #:use-module (gnu packages xorg))
 
 (define-public llpp
-  (let ((commit "7ff3c95e1351862f0cf84b286252aa3f7e174f65")
-        (revision "0"))
+  (let ((commit "675e3672cfd88f9047fec54457004fb86c85e1aa")
+        (revision "92"))
     (package
       (name "llpp")
-      (version (git-version "43" revision commit))
+      (version (git-version "35" revision commit))
       (source
        (origin
          (method git-fetch)
@@ -29,9 +28,11 @@
                 (url "https://repo.or.cz/llpp.git")
                 (commit commit)))
          (file-name (git-file-name name version))
-         (sha256 (base32 "0y3x3hdyi3gy539d1m6npgn23d7h62r0ar9dp2gzbgw1kg4yn4r4"))
+         (sha256 (base32 "1hqizp6p2blfzpvcppqvy9r2gln74g1l95gq6bx105vkisqfzwg0"))
+         ;; Build against the system's shared mupdf and OCaml instead of
+         ;; fetching and building both, and drop -Werror for link.c.
          (patches
-          (search-patches "cedb/patches/llp-fixes.patch"))))
+          (search-patches "cedb/patches/llpp-system-libs.patch"))))
       (build-system gnu-build-system)
       (arguments
        (list #:tests? #f
@@ -40,14 +41,28 @@
                  (delete 'configure)
                  (replace 'build
                    (lambda _
+                     (setenv "LLPP_VERSION" #$version)
                      (invoke "bash" "build.bash" "build")))
                  (replace 'install
                    (lambda _
-                     (install-file "build/llpp" (string-append #$output "/bin")))))))
+                     (install-file "build/llpp"
+                                   (string-append #$output "/bin"))))
+                 ;; llpp runs xclip for copy and paste.  Baking its store
+                 ;; path into the binary does not work: the bytecode data is
+                 ;; compressed, so Guix would not see the reference.
+                 (add-after 'install 'wrap-xclip
+                   (lambda _
+                     (wrap-program (string-append #$output "/bin/llpp")
+                       `("PATH" prefix
+                         (,(string-append #$(this-package-input "xclip")
+                                          "/bin")))))))))
       (native-inputs (list ocaml-5.3 pkg-config))
-      (inputs (list mupdf freetype harfbuzz gumbo-parser
-                    jbig2dec libglvnd libjpeg-turbo openjpeg))
-      (synopsis "")
-      (description "")
-      (license license:gpl3)
-      (home-page ""))))
+      (inputs (list bash-minimal freetype libglvnd libx11 mupdf xclip))
+      (home-page "https://repo.or.cz/llpp.git")
+      (synopsis "Keyboard-driven PDF viewer based on MuPDF and OpenGL")
+      (description
+       "llpp is a document viewer built on MuPDF and drawn with OpenGL.  It is
+driven mostly from the keyboard, keeps a continuous page layout, and supports
+bookmarks, link following, text search and selection.")
+      ;; The llpp code is in the public domain; the bundled LablGL is BSD-3.
+      (license (list license:public-domain license:bsd-3)))))
