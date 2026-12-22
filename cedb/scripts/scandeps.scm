@@ -16,10 +16,9 @@
 
 (define %logging #t)
 
-;; TODO then recursively determine pacakge-def/derivation from paths??
-;; then look for trace-headers outputs in them
-;; if not present fall back to build time closure
-;; last importnat step is merging the dag
+;; TODO merge deps-assoc into a set of deps
+;; TODO recurse on deps-assoc store items
+;;
 (define (main args)
   (let* ((option-spec '((package-spec (single-char #\p) (value #t))))
          (options (getopt-long args option-spec))
