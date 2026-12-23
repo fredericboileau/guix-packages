@@ -36,12 +36,31 @@
                        deps-assoc))))
     (pretty-print merged-deps)))
 
+(define (traverse package-spec)
+  (let ((Po-files->deps-assoc
+         (lambda (Po-files)
+           (append-map (lambda (file)
+                         (if (zero? (stat:size (stat file)))
+                             '()
+                             (Po-to-assoc file)))
+                       Po-files)))
+        (merge-deps
+         (lambda (deps-assoc)
+           (delete-duplicates
+            (append-map (lambda (x) (assoc-ref x 'store-deps))
+                        deps-assoc)))))
+    (let ((init (merge-deps
+                 (Po-files->deps-assoc
+                  (get-package-spec-headers package-spec)))))
+      ;; (cons merged-deps
+      ;; (map recurse (map get-spec merged-deps)))
+      (lambda (x) (x)))))
 
 (define (get-package-spec-headers package-spec)
   (let* ((package (specification->package package-spec))
          (drv (with-store %store
-                (run-with-store %store
-                  (lower-object package))))
+                          (run-with-store %store
+                                          (lower-object package))))
          (headers-path (derivation-output-path
                         (assoc-ref (derivation-outputs drv)
                                    "trace-headers"))))
@@ -59,14 +78,16 @@
           ((contents (regexp-substitute/global #f "\\\\\n"
                                                (get-string-all port)
                                                'pre " " 'post))
-           (first-line (substring contents
-                                  0
-                                  (string-index contents #\newline)))
-           (first-colon (string-index first-line #\:))
-           (targets (string-tokenize (substring first-line 0 first-colon)))
-           (deps (string-tokenize (substring first-line (+ 1 first-colon)))))
-        (receive (store-deps intree-deps)
-            (partition (cut string-prefix? "/gnu/store" <>) deps)
-          (map (cut cons <> `((store-deps . ,store-deps)
-                              (intree-deps . ,intree-deps)))
-               targets))))))
+           (newline-index (string-index contents #\newline))
+           (colon-index (string-index contents #\:)))
+        (if (not (and newline-index colon-index))
+            ;; TODO return compiled false for VEX
+            '()
+            (let* ((targets (string-tokenize (substring contents 0 colon-index)))
+                   (deps (string-tokenize (substring (substring contents 0 newline-index)
+                                                     (+ 1 colon-index)))))
+              (receive (store-deps intree-deps)
+                  (partition (cut string-prefix? "/gnu/store" <>) deps)
+                (map (cut cons <> `((store-deps . ,store-deps)
+                                    (intree-deps . ,intree-deps)))
+                     targets))))))))
