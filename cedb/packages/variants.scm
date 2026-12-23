@@ -114,9 +114,26 @@
                                                             "/"
                                                             dep-dir)))
                          dep-dirs)))))
-    (if (not (eq? gnu-build-system
-                  (package-build-system pkg)))
+
+    (if (or
+         ;; guard against non gnu, we only know how to extract depinfo
+         ;; from autotools .deps directories with .Po files so far
+         (not (eq? gnu-build-system
+                   (package-build-system pkg)))
+         ;; guard node from being rewritten
+         ;; cut? is not enough it prevents the node's /inputs/
+         (member pkg (map cadr (%final-inputs)))
+         ;; guard against leaks not convered by %final-inputs, llm suggested
+         ;; if implicit-inputs set to false explicityly, most likely there
+         ;; is fuckery of individually adding packages from the toolchain
+         ;; instead of regular build-system style which means we are too low
+         (let ((implicit-inputs-values
+                (member #:implicit-inputs? (package-arguments pkg))))
+           (and implicit-inputs-values
+                (eq? #f (cadr implicit-inputs-values)))))
+        ;; guard activates, return unchanged
         pkg
+        ;; we can transform
         (package/inherit
             pkg
           (name (string-append (package-name pkg) "-trace-transform"))
@@ -150,9 +167,13 @@
 
 (define-public curl-trace-transform-cut
   (let ((cut? (lambda (pkg)
-                (let ((result-pred (member pkg (map cadr (%final-inputs)))))
+                (let ((result-pred (or (member pkg (map cadr (%final-inputs)))
+                                       (let ((implicit-inputs-values
+                                              (member #:implicit-inputs? (package-arguments pkg))))
+                                         (and implicit-inputs-values
+                                              (eq? #f (cadr implicit-inputs-values)))))))
                   (format #t "~a: " (package-name pkg))
-                  (format #t "~a\n" result-pred)
+                  (format #t "skipped? ~a\n" result-pred)
                   result-pred))))
     ((package-mapping transform cut?) curl)))
 
