@@ -23,23 +23,25 @@
   (let* ((option-spec '((package-spec (single-char #\p) (value #t))))
          (options (getopt-long args option-spec))
          (package-spec (option-ref options 'package-spec "hello-trace-2"))
-         (Po-files (get-package-spec-headers package-spec)))
-    (and %logging
-         (map (cut format #t "~a\n" <>) Po-files))
-    (let ((deps-assoc
-           (filter-map (lambda (file)
-                         (if (zero? (stat:size (stat file)))
-                             #f
-                             (Po-to-assoc file)))
-                       Po-files)))
-      (pretty-print deps-assoc))))
+         (Po-files (get-package-spec-headers package-spec))
+         (deps-assoc
+          (append-map (lambda (file)
+                        (if (zero? (stat:size (stat file)))
+                            '()
+                            (Po-to-assoc file)))
+                      Po-files))
+         (merged-deps
+          (delete-duplicates
+           (append-map (lambda (x) (assoc-ref x 'store-deps))
+                       deps-assoc))))
+    (pretty-print merged-deps)))
 
 
 (define (get-package-spec-headers package-spec)
   (let* ((package (specification->package package-spec))
          (drv (with-store %store
-                          (run-with-store %store
-                                          (lower-object package))))
+                (run-with-store %store
+                  (lower-object package))))
          (headers-path (derivation-output-path
                         (assoc-ref (derivation-outputs drv)
                                    "trace-headers"))))
@@ -59,12 +61,12 @@
                                                'pre " " 'post))
            (first-line (substring contents
                                   0
-                                  (string-index contents #\newline))))
-        (first-colon (string-index first-line #\:))
-        (targets (string-tokenize (substring first-line 0 first-colon)))
-        (deps (string-tokenize (substring first-line (+ 1 first-colon)))))
-      (receive (store-deps intree-deps)
-          (partition (cut string-prefix? "/gnu/store" <>) deps)
-        (map (cut cons <> `((store-deps . ,store-deps)
-                            (intree-deps . ,intree-deps)))
-             targets)))))
+                                  (string-index contents #\newline)))
+           (first-colon (string-index first-line #\:))
+           (targets (string-tokenize (substring first-line 0 first-colon)))
+           (deps (string-tokenize (substring first-line (+ 1 first-colon)))))
+        (receive (store-deps intree-deps)
+            (partition (cut string-prefix? "/gnu/store" <>) deps)
+          (map (cut cons <> `((store-deps . ,store-deps)
+                              (intree-deps . ,intree-deps)))
+               targets))))))

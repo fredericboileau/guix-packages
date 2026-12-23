@@ -12,6 +12,7 @@
   #:use-module (gnu packages librewolf)
   #:use-module (guix build-system copy))
 
+(define %logging #f)
 
 ;; First unsuccessful attempts kept for illustration
 (define-public hello-trace
@@ -163,17 +164,15 @@
                       (add-after 'build 'get-headers #$get-headers-phase))))))))))
 
 (define-public curl-trace-transform
-  ((package-mapping transform) curl))
-
-(define-public curl-trace-transform-cut
   (let ((cut? (lambda (pkg)
                 (let ((result-pred (or (member pkg (map cadr (%final-inputs)))
                                        (let ((implicit-inputs-values
                                               (member #:implicit-inputs? (package-arguments pkg))))
                                          (and implicit-inputs-values
                                               (eq? #f (cadr implicit-inputs-values)))))))
-                  (format #t "~a: " (package-name pkg))
-                  (format #t "skipped? ~a\n" result-pred)
+                  (and %logging
+                       (format #t "~a: " (package-name pkg))
+                       (format #t "skipped? ~a\n" result-pred))
                   result-pred))))
     ((package-mapping transform cut?) curl)))
 
