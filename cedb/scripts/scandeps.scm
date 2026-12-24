@@ -13,10 +13,11 @@
   #:use-module (guix build utils)
   #:export (main))
 
+;; TODO write *run-write* macro to log values without let binding everything
 
 (define %logging #f)
 
-;; TODO merge deps-assoc into a set of deps
+
 (define (main args)
   (let* ((option-spec '((package-spec (single-char #\p) (value #t))))
          (options (getopt-long args option-spec))
@@ -26,71 +27,6 @@
         (format #t "Couldn't find package from spec: ~a\n" package-spec)
         (traverse pkg))))
 
-(define (traverse pkg)
-  (let ((Po-files->deps-assoc
-         (lambda (Po-files)
-           (append-map (lambda (file)
-                         ;; TODO handle dummy files
-                         (if (zero? (stat:size (stat file)))
-                             '()
-                             (Po-to-assoc file)))
-                       Po-files)))
-        (xtract-store-deps-and-merge
-         (lambda (deps-assoc)
-           (delete-duplicates
-            (append-map (cut assoc-ref <> 'store-deps) deps-assoc))))
-        (store-deps->trace-paths
-         (lambda (deps)
-           (let ((drvs
-                  (map read-derivation-from-file
-                       ;; TODO check later
-                       ;; for now map car drvs, just default to first one if multiple
-                       (map car
-                            (with-store %store
-                              (map (cut valid-derivers %store <>) deps))))))
-             (filter-map (lambda (drv)
-                           (let ((headers-output (assoc-ref (derivation-outputs drv)
-                                                            "trace-headers")))
-                             (and headers-output
-                                  (derivation-output-path headers-output))))
-                         drvs)))))
-    (letrec ((go
-              (lambda (headers-path)
-                (let* ((Po-files (find-files headers-path "\\.Po"))
-                       (deps (xtract-store-deps-and-merge (Po-files->deps-assoc Po-files)))
-                       (up-trace-paths (store-deps->trace-paths deps)))
-                  (if (eq? '() up-trace-paths)
-                      (begin
-                        (format #t "BASE CASE\n")
-                        #;(pretty-print up-trace-paths)
-                        #f)
-                      ;; TODO build better datastructure
-                      (cons deps (map go up-trace-paths)))))))
-      (let ((init (assoc-ref (derivation-outputs (with-store %store
-                                                   (run-with-store %store
-                                                     (lower-object pkg))))
-                             "trace-headers")))
-
-        (if init
-            (begin
-              (pretty-print init)
-              (go init))
-            (format #t "Called with non traced package: ~a\n" pkg))))))
-
-
-(define (get-package-spec-headers package-spec)
-  (let* ((package (specification->package package-spec))
-         (drv (with-store %store
-                (run-with-store %store
-                  (lower-object package))))
-         (headers-path (derivation-output-path
-                        (assoc-ref (derivation-outputs drv)
-                                   "trace-headers"))))
-    (and %logging
-         (format #t "package-spec=~a\n" package-spec)
-         (format #t "headers-path=~a\n" headers-path))
-    ;; defensive search, all files should be .Po
-    (find-files headers-path "\\.Po$")))
 
 (define (Po-to-assoc filename)
   (call-with-input-file filename
@@ -113,3 +49,59 @@
                 (map (cut cons <> `((store-deps . ,store-deps)
                                     (intree-deps . ,intree-deps)))
                      targets))))))))
+
+
+(define (Po-files->deps-assoc Po-files)
+  (append-map (lambda (file)
+                ;; TODO handle dummy files
+                (if (zero? (stat:size (stat file)))
+                    '()
+                    (Po-to-assoc file)))
+              Po-files))
+
+(define (xtract-store-deps-and-merge deps-assoc)
+  (let ((store-includes
+         (delete-duplicates (append-map (cut assoc-ref <> 'store-deps)
+                                        deps-assoc))))
+    (delete-duplicates (map direct-store-path store-includes))))
+
+
+(define (store-deps->trace-paths deps)
+  (let ((drv-files (with-store %store
+                     (map (cut valid-derivers %store <>) deps))))
+    (let ((drvs (map read-derivation-from-file (map car drv-files))))
+      (filter-map
+       (lambda (drv)
+         (let ((headers-output (assoc-ref (derivation-outputs drv)
+                                          "trace-headers")))
+           (and headers-output
+                (derivation-output-path headers-output))))
+       drvs))))
+
+
+(define (pkg->trace-headers-path pkg)
+  (derivation-output-path
+   (assoc-ref (derivation-outputs (with-store %store
+                                    (run-with-store %store
+                                      (lower-object pkg))))
+              "trace-headers")))
+
+
+(define (traverse pkg)
+  (letrec ((go
+            (lambda (headers-path)
+              (let* ((Po-files (find-files headers-path "\\.Po$"))
+                     (deps (xtract-store-deps-and-merge (Po-files->deps-assoc Po-files)))
+                     (up-trace-paths (store-deps->trace-paths deps)))
+                (if (eq? '() up-trace-paths)
+                    (begin
+                      (format #t "BASE CASE\n")
+                      #;(pretty-print up-trace-paths)
+                      #f)
+                    ;; TODO build better datastructure
+                    (cons deps (map go up-trace-paths)))))))
+
+    (let ((init (pkg->trace-headers-path pkg)))
+      (if init
+          (go init)
+          (format #t "Called with non traced package: ~a\n" pkg)))))
