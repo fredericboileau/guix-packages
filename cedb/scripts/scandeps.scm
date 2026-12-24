@@ -78,24 +78,45 @@
               (derivation-output-path headers-output))))
      drvs)))
 
-(define (traverse pkg)
-  (letrec ((go
-            (lambda (headers-path)
-              (let* ((Po-files (find-files headers-path "\\.Po$"))
-                     (deps (deps-assoc->store-paths (Po-files->deps-assoc Po-files)))
-                     (up-trace-paths (store-deps->trace-paths deps)))
-                (if (eq? '() up-trace-paths)
-                    '()
-                    ;; TODO build better datastructure
-                    (cons deps (map go up-trace-paths)))))))
+(define (store-dep->trace-path dep)
+  (let* ((drv-file* (with-store %store
+                      (valid-derivers %store dep)))
+         ;; TODO guard against empty drv-file*
+         (drv (read-derivation-from-file (car drv-file*))))
+    (let ((headers-output (assoc-ref (derivation-outputs drv)
+                                     "trace-headers")))
+      (and headers-output
+           (derivation-output-path headers-output)))))
 
-    (let ((headers-output (assoc-ref
-                           (derivation-outputs (with-store %store
-                                                 (run-with-store %store
-                                                   (lower-object pkg))))
-                           "trace-headers")))
-      (if headers-output
-          (go (derivation-output-path headers-output))
-          (begin
-            (format #t "Called with non traced package: ~a\n" pkg)
-            #f)))))
+;; TODO build FLAT hashtable wtv  instead
+(define (traverse pkg)
+  (let ((tbl (make-hash-table)))
+    (letrec ((go
+              (lambda (dep)
+                (let ((trace-path (store-dep->trace-path dep)))
+                  (if (not trace-path)
+                      (hash-set! tbl dep 'not-traced)
+                      ;; TODO handle .Plo files and ... others?
+                      (let* ((Po-files (find-files trace-path "(\\.Po|\\.Plo)$"))
+                             (deps (deps-assoc->store-paths
+                                    (Po-files->deps-assoc Po-files))))
+                        (hash-set! tbl dep deps)
+                        (for-each go deps)))))))
+      (begin
+        (go (derivation-output-path
+             (assoc-ref
+              (derivation-outputs (with-store %store
+                                    (run-with-store %store
+                                      (lower-object pkg))))
+              "out")))
+        tbl))))
+;; (let ((headers-output (assoc-ref
+;;                        (derivation-outputs (with-store %store
+;;                                              (run-with-store %store
+;;                                                (lower-object pkg))))
+;;                        "trace-headers")))
+;;   (if headers-output
+;;       (go (derivation-output-path headers-output))
+;;       (begin
+;;         (format #t "Called with non traced package: ~a\n" pkg)
+;;         #f))))))
