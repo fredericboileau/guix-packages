@@ -28,8 +28,7 @@
                (base32
                 "0lappv4slgb5spyqbh6yl5r013zv72yqg2pcl30mginf3wdqd8k9"))))
     (arguments
-     (substitute-keyword-arguments
-         arguments
+     (substitute-keyword-arguments arguments
        ((#:make-flags flags #~(list))
         #~(cons "CC=gcc -H" #$flags))))))
 
@@ -104,9 +103,9 @@
              (let* ((dep-dirs
                      ;; drop 2 because leading ./
                      (map (cut string-drop <> 2)
-                          ;; regex needs ^ anchor in general, libcrypt has Makefile.deps for example
+                          ;; regex needs ^ anchor in general,
+                          ;; libcrypt has Makefile.deps for example
                           (find-files "." "^\\.deps$" #:directories? #t))))
-               ;; just nice logging
                (for-each (cut format #t "~a\n" <>) dep-dirs)
                ;; copy all those in trace-headers output with full dir structure
                (for-each (lambda (dep-dir)
@@ -121,7 +120,7 @@
          ;; from autotools .deps directories with .Po files so far
          (not (eq? gnu-build-system
                    (package-build-system pkg)))
-         ;; guard node from being rewritten
+         ;; don't go too "low" in the package tree
          ;; cut? is not enough it prevents the node's /inputs/
          (member pkg (map cadr (%final-inputs)))
          ;; guard against leaks not convered by %final-inputs, llm suggested
@@ -135,14 +134,12 @@
         ;; guard activates, return unchanged
         pkg
         ;; we can transform
-        (package/inherit
-            pkg
+        (package/inherit pkg
           (name (string-append (package-name pkg) "-trace-transform"))
           (outputs (cons "trace-headers" (package-outputs pkg)))
           (arguments
-           (substitute-keyword-arguments
-               arguments
-             ;; for cut in get-headers-phase
+           (substitute-keyword-arguments arguments
+             ;; for cut fn (not to be confused with cut?) in get-headers-phase
              ((#:modules modules %default-gnu-modules)
               `((srfi srfi-26) . ,modules))
              ;; skip for now, very long in bison
@@ -150,31 +147,35 @@
              ((#:phases phases #~%standard-phases)
               #~(if (not (assoc-ref #$phases 'build))
                     ;; need a phase even if it does nothing because of declared output
-                    (cons `(nodeps-trace . ,(lambda _
-                                              ;; need output even if empty
-                                              (mkdir-p #$output:trace-headers)
-                                              ;; put empty file to indicate not a failure
-                                              (call-with-output-file
-                                                  (string-append #$output:trace-headers
-                                                                 "/"
-                                                                 "NODEPS")
-                                                (lambda _ #t))))
-                          #$phases)
+                    (cons
+                     `(nodeps-trace . ,(lambda _
+                                         ;; need output even if empty
+                                         (mkdir-p #$output:trace-headers)
+                                         ;; put empty file to indicate not a failure
+                                         (call-with-output-file
+                                             (string-append #$output:trace-headers
+                                                            "/"
+                                                            "NODEPS")
+                                           (lambda _ #t))))
+                     #$phases)
+                    ;; real work to gather headers
                     (modify-phases #$phases
                       (add-after 'build 'get-headers #$get-headers-phase))))))))))
 
 (define-public curl-trace-transform
   (let ((cut? (lambda (pkg)
-                (let ((result-pred (or (member pkg (map cadr (%final-inputs)))
-                                       (let ((implicit-inputs-values
-                                              (member #:implicit-inputs? (package-arguments pkg))))
-                                         (and implicit-inputs-values
-                                              (eq? #f (cadr implicit-inputs-values)))))))
+                (let ((result-pred
+                       (or (member pkg (map cadr (%final-inputs)))
+                           (let ((implicit-inputs-values
+                                  (member #:implicit-inputs? (package-arguments pkg))))
+                             (and implicit-inputs-values
+                                  (eq? #f (cadr implicit-inputs-values)))))))
                   (and %logging
                        (format #t "~a: " (package-name pkg))
                        (format #t "skipped? ~a\n" result-pred))
                   result-pred))))
     ((package-mapping transform cut?) curl)))
 
+;; to test when there is no 'build phase
 (define-public nss-certs-trace-transform
   ((package-mapping transform) nss-certs))

@@ -14,53 +14,75 @@
   #:export (main))
 
 
-(define %logging #t)
+(define %logging #f)
 
 ;; TODO merge deps-assoc into a set of deps
-;; TODO recurse on deps-assoc store items
-;;
 (define (main args)
   (let* ((option-spec '((package-spec (single-char #\p) (value #t))))
          (options (getopt-long args option-spec))
          (package-spec (option-ref options 'package-spec "hello-trace-2"))
-         (Po-files (get-package-spec-headers package-spec))
-         (deps-assoc
-          (append-map (lambda (file)
-                        (if (zero? (stat:size (stat file)))
-                            '()
-                            (Po-to-assoc file)))
-                      Po-files))
-         (merged-deps
-          (delete-duplicates
-           (append-map (lambda (x) (assoc-ref x 'store-deps))
-                       deps-assoc))))
-    (pretty-print merged-deps)))
+         (pkg (specification->package package-spec)))
+    (if (not pkg)
+        (format #t "Couldn't find package from spec: ~a\n" package-spec)
+        (traverse pkg))))
 
-(define (traverse package-spec)
+(define (traverse pkg)
   (let ((Po-files->deps-assoc
          (lambda (Po-files)
            (append-map (lambda (file)
+                         ;; TODO handle dummy files
                          (if (zero? (stat:size (stat file)))
                              '()
                              (Po-to-assoc file)))
                        Po-files)))
-        (merge-deps
+        (xtract-store-deps-and-merge
          (lambda (deps-assoc)
            (delete-duplicates
-            (append-map (lambda (x) (assoc-ref x 'store-deps))
-                        deps-assoc)))))
-    (let ((init (merge-deps
-                 (Po-files->deps-assoc
-                  (get-package-spec-headers package-spec)))))
-      ;; (cons merged-deps
-      ;; (map recurse (map get-spec merged-deps)))
-      (lambda (x) (x)))))
+            (append-map (cut assoc-ref <> 'store-deps) deps-assoc))))
+        (store-deps->trace-paths
+         (lambda (deps)
+           (let ((drvs
+                  (map read-derivation-from-file
+                       ;; TODO check later
+                       ;; for now map car drvs, just default to first one if multiple
+                       (map car
+                            (with-store %store
+                              (map (cut valid-derivers %store <>) deps))))))
+             (filter-map (lambda (drv)
+                           (let ((headers-output (assoc-ref (derivation-outputs drv)
+                                                            "trace-headers")))
+                             (and headers-output
+                                  (derivation-output-path headers-output))))
+                         drvs)))))
+    (letrec ((go
+              (lambda (headers-path)
+                (let* ((Po-files (find-files headers-path "\\.Po"))
+                       (deps (xtract-store-deps-and-merge (Po-files->deps-assoc Po-files)))
+                       (up-trace-paths (store-deps->trace-paths deps)))
+                  (if (eq? '() up-trace-paths)
+                      (begin
+                        (format #t "BASE CASE\n")
+                        #;(pretty-print up-trace-paths)
+                        #f)
+                      ;; TODO build better datastructure
+                      (cons deps (map go up-trace-paths)))))))
+      (let ((init (assoc-ref (derivation-outputs (with-store %store
+                                                   (run-with-store %store
+                                                     (lower-object pkg))))
+                             "trace-headers")))
+
+        (if init
+            (begin
+              (pretty-print init)
+              (go init))
+            (format #t "Called with non traced package: ~a\n" pkg))))))
+
 
 (define (get-package-spec-headers package-spec)
   (let* ((package (specification->package package-spec))
          (drv (with-store %store
-                          (run-with-store %store
-                                          (lower-object package))))
+                (run-with-store %store
+                  (lower-object package))))
          (headers-path (derivation-output-path
                         (assoc-ref (derivation-outputs drv)
                                    "trace-headers"))))
