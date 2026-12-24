@@ -27,8 +27,7 @@
         (format #t "Couldn't find package from spec: ~a\n" package-spec)
         (traverse pkg))))
 
-
-(define (Po-to-assoc filename)
+(define (Po-file->dep-assoc filename)
   (call-with-input-file filename
     (lambda (port)
       (let*
@@ -50,7 +49,6 @@
                                     (intree-deps . ,intree-deps)))
                      targets))))))))
 
-
 (define (Po-files->deps-assoc Po-files)
   (append-map (lambda (file)
                 ;; TODO handle dummy files
@@ -59,49 +57,45 @@
                     (Po-to-assoc file)))
               Po-files))
 
-(define (xtract-store-deps-and-merge deps-assoc)
-  (let ((store-includes
-         (delete-duplicates (append-map (cut assoc-ref <> 'store-deps)
-                                        deps-assoc))))
+(define (deps-assoc->store-paths deps-assoc)
+  (let ((store-includes (append-map (cut assoc-ref <> 'store-deps)
+                                    deps-assoc)))
     (delete-duplicates (map direct-store-path store-includes))))
 
-
 (define (store-deps->trace-paths deps)
-  (let ((drv-files (with-store %store
-                     (map (cut valid-derivers %store <>) deps))))
-    (let ((drvs (map read-derivation-from-file (map car drv-files))))
-      (filter-map
-       (lambda (drv)
-         (let ((headers-output (assoc-ref (derivation-outputs drv)
-                                          "trace-headers")))
-           (and headers-output
-                (derivation-output-path headers-output))))
-       drvs))))
-
-
-(define (pkg->trace-headers-path pkg)
-  (derivation-output-path
-   (assoc-ref (derivation-outputs (with-store %store
-                                    (run-with-store %store
-                                      (lower-object pkg))))
-              "trace-headers")))
-
+  ;; take a store path and get a drv path
+  (let* ((drv-files (with-store %store
+                      (map (cut valid-derivers %store <>) deps)))
+         ;; Get a drv *object* from drv file
+         ;; TODO guard against empty drv-files
+         (drvs (map read-derivation-from-file (map car drv-files))))
+    (filter-map
+     (lambda (drv)
+       ;; Get drv's output path from output obj
+       (let ((headers-output (assoc-ref (derivation-outputs drv)
+                                        "trace-headers")))
+         (and headers-output
+              (derivation-output-path headers-output))))
+     drvs)))
 
 (define (traverse pkg)
   (letrec ((go
             (lambda (headers-path)
               (let* ((Po-files (find-files headers-path "\\.Po$"))
-                     (deps (xtract-store-deps-and-merge (Po-files->deps-assoc Po-files)))
+                     (deps (deps-assoc->store-paths (Po-files->deps-assoc Po-files)))
                      (up-trace-paths (store-deps->trace-paths deps)))
                 (if (eq? '() up-trace-paths)
-                    (begin
-                      (format #t "BASE CASE\n")
-                      #;(pretty-print up-trace-paths)
-                      #f)
+                    '()
                     ;; TODO build better datastructure
                     (cons deps (map go up-trace-paths)))))))
 
-    (let ((init (pkg->trace-headers-path pkg)))
-      (if init
-          (go init)
-          (format #t "Called with non traced package: ~a\n" pkg)))))
+    (let ((headers-output (assoc-ref
+                           (derivation-outputs (with-store %store
+                                                 (run-with-store %store
+                                                   (lower-object pkg))))
+                           "trace-headers")))
+      (if headers-output
+          (go (derivation-output-path headers-output))
+          (begin
+            (format #t "Called with non traced package: ~a\n" pkg)
+            #f)))))
