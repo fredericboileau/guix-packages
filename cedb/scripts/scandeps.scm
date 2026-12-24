@@ -17,7 +17,6 @@
 
 (define %logging #f)
 
-
 (define (main args)
   (let* ((option-spec '((package-spec (single-char #\p) (value #t))))
          (options (getopt-long args option-spec))
@@ -62,22 +61,6 @@
                                     deps-assoc)))
     (delete-duplicates (map direct-store-path store-includes))))
 
-(define (store-deps->trace-paths deps)
-  ;; take a store path and get a drv path
-  (let* ((drv-files (with-store %store
-                      (map (cut valid-derivers %store <>) deps)))
-         ;; Get a drv *object* from drv file
-         ;; TODO guard against empty drv-files
-         (drvs (map read-derivation-from-file (map car drv-files))))
-    (filter-map
-     (lambda (drv)
-       ;; Get drv's output path from output obj
-       (let ((headers-output (assoc-ref (derivation-outputs drv)
-                                        "trace-headers")))
-         (and headers-output
-              (derivation-output-path headers-output))))
-     drvs)))
-
 (define (store-dep->trace-path dep)
   (let* ((drv-file* (with-store %store
                       (valid-derivers %store dep)))
@@ -88,7 +71,6 @@
       (and headers-output
            (derivation-output-path headers-output)))))
 
-;; TODO build FLAT hashtable wtv  instead
 (define (traverse pkg)
   (let ((tbl (make-hash-table)))
     (letrec ((go
@@ -96,7 +78,6 @@
                 (let ((trace-path (store-dep->trace-path dep)))
                   (if (not trace-path)
                       (hash-set! tbl dep 'not-traced)
-                      ;; TODO handle .Plo files and ... others?
                       (let* ((Po-files (find-files trace-path "(\\.Po|\\.Plo)$"))
                              (deps (deps-assoc->store-paths
                                     (Po-files->deps-assoc Po-files))))
