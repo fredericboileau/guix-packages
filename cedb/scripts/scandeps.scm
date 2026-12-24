@@ -110,13 +110,3 @@
                                       (lower-object pkg))))
               "out")))
         tbl))))
-;; (let ((headers-output (assoc-ref
-;;                        (derivation-outputs (with-store %store
-;;                                              (run-with-store %store
-;;                                                (lower-object pkg))))
-;;                        "trace-headers")))
-;;   (if headers-output
-;;       (go (derivation-output-path headers-output))
-;;       (begin
-;;         (format #t "Called with non traced package: ~a\n" pkg)
-;;         #f))))))
