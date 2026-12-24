@@ -53,7 +53,7 @@
                 ;; TODO handle dummy files
                 (if (zero? (stat:size (stat file)))
                     '()
-                    (Po-to-assoc file)))
+                    (Po-file->dep-assoc file)))
               Po-files))
 
 (define (deps-assoc->store-paths deps-assoc)
