@@ -24,7 +24,9 @@
          (pkg (specification->package package-spec)))
     (if (not pkg)
         (format #t "Couldn't find package from spec: ~a\n" package-spec)
-        (traverse pkg))))
+        (let* ((dep-tbl (traverse pkg))
+               (dep-alist (hash-map->list cons dep-tbl)))
+          (pretty-print dep-alist)))))
 
 (define (Po-file->dep-assoc filename)
   (call-with-input-file filename
@@ -75,14 +77,15 @@
   (let ((tbl (make-hash-table)))
     (letrec ((go
               (lambda (dep)
-                (let ((trace-path (store-dep->trace-path dep)))
-                  (if (not trace-path)
-                      (hash-set! tbl dep 'not-traced)
-                      (let* ((Po-files (find-files trace-path "(\\.Po|\\.Plo)$"))
-                             (deps (deps-assoc->store-paths
-                                    (Po-files->deps-assoc Po-files))))
-                        (hash-set! tbl dep deps)
-                        (for-each go deps)))))))
+                (unless (hash-ref tbl dep)
+                  (let ((trace-path (store-dep->trace-path dep)))
+                    (if (not trace-path)
+                        (hash-set! tbl dep 'not-traced)
+                        (let* ((Po-files (find-files trace-path "(\\.Po|\\.Plo)$"))
+                               (deps (deps-assoc->store-paths
+                                      (Po-files->deps-assoc Po-files))))
+                          (hash-set! tbl dep deps)
+                          (for-each go deps))))))))
       (begin
         (go (derivation-output-path
              (assoc-ref

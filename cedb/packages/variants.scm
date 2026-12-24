@@ -14,88 +14,6 @@
 
 (define %logging #f)
 
-;; First unsuccessful attempts kept for illustration
-(define-public hello-trace
-  (package
-    (inherit hello)
-    (name "hello-trace")
-    (version "2.2")
-    (source (origin
-              (method url-fetch)
-              (uri (string-append "mirror://gnu/hello/hello-" version
-                                  ".tar.gz"))
-              (sha256
-               (base32
-                "0lappv4slgb5spyqbh6yl5r013zv72yqg2pcl30mginf3wdqd8k9"))))
-    (arguments
-     (substitute-keyword-arguments arguments
-       ((#:make-flags flags #~(list))
-        #~(cons "CC=gcc -H" #$flags))))))
-
-(define-public hello-trace-2
-  (package
-    (inherit hello)
-    (name "hello-trace-2")
-    (arguments
-     (substitute-keyword-arguments
-         arguments
-       ((#:modules modules %default-gnu-modules)
-        `((srfi srfi-26) . ,modules))
-       ((#:phases phases #~%standard-phases)
-        #~(modify-phases #$phases
-            (add-after 'build 'get-headers
-              (lambda _
-                (mkdir-p #$output:trace-headers)
-                (let* ((dep-dirs
-                        ;; drop 2 because leading ./
-                        (map (cut string-drop <> 2)
-                             ;; regex needs ^ anchor in general, libcrypt has Makefile.deps for example
-                             (find-files "." "^\\.deps$" #:directories? #t))))
-                  (for-each (cut format #t "~a\n" <>) dep-dirs)
-                  (for-each
-                   (lambda (dep-dir)
-                     (copy-recursively dep-dir
-                                       (string-append #$output:trace-headers "/" dep-dir)))
-                   dep-dirs))))))))))
-
-(define-public coreutils-trace
-  (package
-    (inherit coreutils)
-    (name "coreutils-trace")
-    (version "9.1")
-    (outputs (cons "trace-headers" (package-outputs coreutils)))
-    (arguments
-     (substitute-keyword-arguments
-         arguments
-       ((#:tests? _ #f) #f)
-       ((#:phases phases #~%standard-phases)
-        #~(modify-phases #$phases
-            (add-before 'build 'set-tracing
-              (lambda _
-                (mkdir #$output:trace-headers)
-                (setenv "SUNPRO_DEPENDENCIES" #$output:trace-headers)))))))))
-
-
-(define-public coreutils-trace-2
-  (package
-    (inherit coreutils)
-    (name "coreutils-trace-2")
-    (version "9.1")
-    (outputs (cons "trace-headers" (package-outputs coreutils)))
-    (arguments
-     (substitute-keyword-arguments
-         arguments
-       ((#:tests? _ #f) #f)
-       ((#:phases phases #~%standard-phases)
-        #~(modify-phases #$phases
-            (add-after 'build 'get-headers
-              (lambda _
-                                        ;(mkdir-p #$output:trace-headers)
-                (let ((depfiles (find-files "." ".deps")))
-                  (map (lambda (f) (format #t "~a\n" f)) depfiles)
-                  (map (lambda (f) (copy-recursively f #$output:trace-headers)) depfiles))))))))))
-
-;; Attempt that seems to lead to success
 (define (transform pkg)
   (let ((get-headers-phase
          #~(lambda _
@@ -162,19 +80,21 @@
                     (modify-phases #$phases
                       (add-after 'build 'get-headers #$get-headers-phase))))))))))
 
+(define (cut? pkg)
+  (let ((result-pred
+         (or (member pkg (map cadr (%final-inputs)))
+             (let ((implicit-inputs-values
+                    (member #:implicit-inputs? (package-arguments pkg))))
+               (and implicit-inputs-values
+                    (eq? #f (cadr implicit-inputs-values)))))))
+    ;; TODO make this a macro
+    (and %logging
+         (format #t "~a: " (package-name pkg))
+         (format #t "skipped? ~a\n" result-pred))
+    result-pred))
+
 (define-public curl-trace-transform
-  (let ((cut? (lambda (pkg)
-                (let ((result-pred
-                       (or (member pkg (map cadr (%final-inputs)))
-                           (let ((implicit-inputs-values
-                                  (member #:implicit-inputs? (package-arguments pkg))))
-                             (and implicit-inputs-values
-                                  (eq? #f (cadr implicit-inputs-values)))))))
-                  (and %logging
-                       (format #t "~a: " (package-name pkg))
-                       (format #t "skipped? ~a\n" result-pred))
-                  result-pred))))
-    ((package-mapping transform cut?) curl)))
+  ((package-mapping transform cut?) curl))
 
 ;; to test when there is no 'build phase
 (define-public nss-certs-trace-transform
