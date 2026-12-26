@@ -332,6 +332,14 @@
                            (invoke "patchelf" "--set-interpreter" ld bin)
                            (invoke "patchelf" "--add-rpath" rpath bin))
                          (find-files #$output "^vibe-rs$")))))
+         (add-after 'install 'drop-dependency-scripts
+           ;; Only expose vibe's own entry points in the profile.
+           (lambda _
+             (for-each delete-file
+                       (find-files (string-append #$output "/bin")
+                                   (lambda (file stat)
+                                     (not (string-prefix? "vibe"
+                                                          (basename file))))))))
          (add-after 'patch-runpath 'wrap
            (lambda _
              (let ((site (string-append #$output "/lib/python"
