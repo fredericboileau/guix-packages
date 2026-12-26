@@ -318,14 +318,20 @@
                     (string-append "--prefix=" #$output)
                     (find-files "wheels" "\\.whl$"))))
          (add-after 'install 'patch-runpath
-           ;; manylinux extensions expect libgcc_s and friends from the host.
+           ;; manylinux extensions and the bundled vibe-rs binary expect
+           ;; the host loader, libc and libgcc_s.
            (lambda* (#:key inputs #:allow-other-keys)
-             (let ((rpath (string-append
+             (let ((ld (search-input-file inputs "lib/ld-linux-x86-64.so.2"))
+                   (rpath (string-append
                            (dirname (search-input-file inputs "lib/libc.so.6"))
                            ":"
                            (dirname (search-input-file inputs "lib/libgcc_s.so.1")))))
                (for-each (cut invoke "patchelf" "--add-rpath" rpath <>)
-                         (find-files #$output "\\.so(\\..*)?$")))))
+                         (find-files #$output "\\.so(\\..*)?$"))
+               (for-each (lambda (bin)
+                           (invoke "patchelf" "--set-interpreter" ld bin)
+                           (invoke "patchelf" "--add-rpath" rpath bin))
+                         (find-files #$output "^vibe-rs$")))))
          (add-after 'patch-runpath 'wrap
            (lambda _
              (let ((site (string-append #$output "/lib/python"
